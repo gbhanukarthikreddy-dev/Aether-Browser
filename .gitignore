@@ -1,4 +1,6 @@
 /target
 /aether_data.json
 /AetherBrowser.exe
+/AetherBrowser.exe.WebView2
+/installer/output
 *.pdb

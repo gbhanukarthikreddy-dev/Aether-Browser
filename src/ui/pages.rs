@@ -1,4 +1,6 @@
-use crate::state::{escape_html, url_encode, Bookmark, HistoryEntry, SearchEngine, Settings, Theme};
+use crate::state::{
+    escape_html, url_encode, Bookmark, HistoryEntry, SearchEngine, Settings, SitePermission, Theme,
+};
 
 fn theme_attr(theme: &Theme) -> &'static str {
     match theme {
@@ -656,7 +658,7 @@ pub fn render_bookmarks(settings: &Settings, bookmarks: &[Bookmark]) -> String {
     )
 }
 
-pub fn render_settings(settings: &Settings) -> String {
+pub fn render_settings(settings: &Settings, permissions: &[SitePermission]) -> String {
     let theme = theme_attr(&settings.theme);
     let sel_ddg = if settings.search_engine == SearchEngine::DuckDuckGo { "selected" } else { "" };
     let sel_google = if settings.search_engine == SearchEngine::Google { "selected" } else { "" };
@@ -665,6 +667,37 @@ pub fn render_settings(settings: &Settings) -> String {
     let bm_checked = if settings.show_bookmarks_bar { "checked" } else { "" };
     let dark_selected = if settings.theme == Theme::Dark { "selected" } else { "" };
     let light_selected = if settings.theme == Theme::Light { "selected" } else { "" };
+
+    let perms_html = if permissions.is_empty() {
+        r#"<div class="card empty" style="padding: 20px;">No saved site permissions yet. Websites will ask before using Camera, Mic, Location, or Notifications.</div>"#.to_string()
+    } else {
+        let mut rows = String::new();
+        for p in permissions {
+            let status = if p.allow { "Allowed" } else { "Blocked" };
+            rows.push_str(&format!(
+                r#"<div class="perm-row">
+                     <div class="perm-meta">
+                       <span class="perm-origin">{}</span>
+                       <span class="perm-kind">{}</span>
+                     </div>
+                     <div class="perm-right">
+                       <span class="perm-status">{status}</span>
+                       <button class="btn danger small" data-origin="{}" data-perm="{}" onclick="removePerm(this.dataset.origin, this.dataset.perm)">Reset</button>
+                     </div>
+                   </div>"#,
+                escape_html(&p.origin),
+                escape_html(&p.permission),
+                escape_html(&p.origin),
+                escape_html(&p.permission)
+            ));
+        }
+        format!(
+            r#"<div class="card perm-list">{rows}</div>
+               <div style="margin-top: 10px;">
+                 <button class="btn danger" onclick="clearPerms()">Clear All Permissions</button>
+               </div>"#
+        )
+    };
 
     format!(
         r#"<!DOCTYPE html>
@@ -718,6 +751,60 @@ pub fn render_settings(settings: &Settings) -> String {
     transition: opacity 0.2s;
   }}
   .saved.show {{ opacity: 1; }}
+  .section-head {{
+    margin-top: 32px;
+    margin-bottom: 12px;
+    font-size: 16px;
+    font-weight: 600;
+  }}
+  .perm-list {{
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }}
+  .perm-row {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: 9999px;
+  }}
+  .perm-row:hover {{ background: var(--surface-hover); }}
+  .perm-meta {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }}
+  .perm-origin {{
+    font-size: 13.5px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }}
+  .perm-kind {{
+    font-size: 11.5px;
+    color: var(--muted);
+    background: var(--bg);
+    padding: 3px 9px;
+    border-radius: 9999px;
+    flex-shrink: 0;
+  }}
+  .perm-right {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }}
+  .perm-status {{
+    font-size: 12px;
+    color: var(--muted);
+  }}
+  .small {{ padding: 6px 12px; font-size: 12px; background: var(--surface-inner); }}
 </style>
 </head>
 <body>
@@ -781,9 +868,19 @@ pub fn render_settings(settings: &Settings) -> String {
       <button class="btn primary" id="save-btn">Save Settings</button>
       <div class="saved" id="saved-msg">Saved.</div>
     </div>
+
+    <h2 class="section-head">Site Permissions</h2>
+    {perms_html}
   </div>
 
   <script>
+    function removePerm(origin, permission) {{
+      window.ipc.postMessage(JSON.stringify({{ type: "delete_permission", origin, permission }}));
+    }}
+    function clearPerms() {{
+      window.ipc.postMessage(JSON.stringify({{ type: "clear_permissions" }}));
+    }}
+
     document.getElementById("default-browser-btn").addEventListener("click", () => {{
       window.ipc.postMessage(JSON.stringify({{ type: "set_as_default_browser" }}));
       const msg = document.getElementById("default-msg");

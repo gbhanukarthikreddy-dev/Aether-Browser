@@ -141,6 +141,88 @@ pub const BROWSER_FEATURES_INIT_SCRIPT: &str = r##"
         background: #1f1f1f;
         color: #f3f3f3;
       }
+      .__aether-perm {
+        position: fixed;
+        top: 14px;
+        left: 16px;
+        z-index: 2147483647;
+        width: 320px;
+        max-width: calc(100vw - 32px);
+        padding: 16px;
+        border-radius: 18px;
+        background: #0d0d0d;
+        color: #f3f3f3;
+        border: 1px solid #1f1f1f;
+        font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+        font-size: 13px;
+        line-height: 1.4;
+        opacity: 0;
+        transform: translateY(-8px) scale(0.96);
+        will-change: transform, opacity;
+        transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .__aether-perm.open {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+      .__aether-perm * { box-sizing: border-box; }
+      .__aether-perm-title {
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #8e8e8e;
+        margin-bottom: 6px;
+      }
+      .__aether-perm-body {
+        font-size: 13.5px;
+        color: #f3f3f3;
+        margin-bottom: 12px;
+        word-break: break-word;
+      }
+      .__aether-perm-origin {
+        font-weight: 600;
+      }
+      .__aether-perm-check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: #a0a0a0;
+        margin-bottom: 14px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .__aether-perm-check input {
+        width: 14px;
+        height: 14px;
+        accent-color: #f3f3f3;
+        cursor: pointer;
+      }
+      .__aether-perm-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      .__aether-perm-btn {
+        border: none;
+        border-radius: 9999px;
+        padding: 7px 16px;
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        background: #1c1c1c;
+        color: #f3f3f3;
+        transition: background 0.14s, transform 0.12s;
+      }
+      .__aether-perm-btn:hover { background: #292929; }
+      .__aether-perm-btn:active { transform: scale(0.95); }
+      .__aether-perm-btn.allow {
+        background: #f3f3f3;
+        color: #000000;
+      }
+      .__aether-perm-btn.allow:hover { opacity: 0.88; }
     `;
     (document.head || document.documentElement).appendChild(style);
   }
@@ -346,6 +428,83 @@ pub const BROWSER_FEATURES_INIT_SCRIPT: &str = r##"
     window.__aetherMuted = !!muted;
     document.querySelectorAll("audio, video").forEach(function(el) {
       el.muted = !!muted;
+    });
+  };
+
+  // ── Site Permission Prompt ──────────────────────────────────────────────
+  let permCard = null;
+  window.__aetherShowPermission = function(requestId, origin, permission) {
+    ensureStyles();
+    if (permCard) {
+      permCard.remove();
+      permCard = null;
+    }
+
+    const card = document.createElement("div");
+    card.className = "__aether-perm";
+
+    const title = document.createElement("div");
+    title.className = "__aether-perm-title";
+    title.textContent = "Permission Request";
+
+    const body = document.createElement("div");
+    body.className = "__aether-perm-body";
+    const originSpan = document.createElement("span");
+    originSpan.className = "__aether-perm-origin";
+    originSpan.textContent = origin;
+    body.appendChild(originSpan);
+    body.appendChild(document.createTextNode(" wants to use " + permission + "."));
+
+    const checkLabel = document.createElement("label");
+    checkLabel.className = "__aether-perm-check";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = true;
+    checkLabel.appendChild(checkbox);
+    checkLabel.appendChild(document.createTextNode("Remember for this site"));
+
+    const actions = document.createElement("div");
+    actions.className = "__aether-perm-actions";
+
+    function respond(allow) {
+      const remember = !!checkbox.checked;
+      card.classList.remove("open");
+      setTimeout(function() { card.remove(); }, 180);
+      if (permCard === card) permCard = null;
+      post({
+        type: "permission_response",
+        request_id: requestId,
+        allow: !!allow,
+        remember: remember
+      });
+    }
+
+    const blockBtn = document.createElement("button");
+    blockBtn.className = "__aether-perm-btn";
+    blockBtn.type = "button";
+    blockBtn.textContent = "Block";
+    blockBtn.onclick = function() { respond(false); };
+
+    const allowBtn = document.createElement("button");
+    allowBtn.className = "__aether-perm-btn allow";
+    allowBtn.type = "button";
+    allowBtn.textContent = "Allow";
+    allowBtn.onclick = function() { respond(true); };
+
+    actions.appendChild(blockBtn);
+    actions.appendChild(allowBtn);
+
+    card.appendChild(title);
+    card.appendChild(body);
+    card.appendChild(checkLabel);
+    card.appendChild(actions);
+
+    document.documentElement.appendChild(card);
+    permCard = card;
+    requestAnimationFrame(function() {
+      requestAnimationFrame(function() {
+        card.classList.add("open");
+      });
     });
   };
 

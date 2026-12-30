@@ -1,3 +1,6 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod permissions;
 mod scripts;
 mod state;
 mod ui;
@@ -10,13 +13,14 @@ use tao::{
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     window::{Fullscreen, Window, WindowBuilder},
 };
-use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder};
+use wry::{PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
 
+use permissions::PermissionManager;
 use scripts::BROWSER_FEATURES_INIT_SCRIPT;
 use state::{
-    is_internal_url, now_unix, pretty_title_for_internal, resolve_input, url_decode, Bookmark,
-    HistoryEntry, PersistedData, SearchEngine, TabInfo, Theme, BOOKMARKS_URL, HISTORY_URL,
-    NEWTAB_URL, SEARCH_URL_PREFIX, SETTINGS_URL, SHORTCUTS_URL,
+    is_internal_url, now_unix, pretty_title_for_internal, resolve_input, url_decode,
+    webview_data_dir, Bookmark, HistoryEntry, PersistedData, SearchEngine, SitePermission, TabInfo,
+    Theme, BOOKMARKS_URL, HISTORY_URL, NEWTAB_URL, SEARCH_URL_PREFIX, SETTINGS_URL, SHORTCUTS_URL,
 };
 
 const TAB_AND_TOOLBAR_HEIGHT: f64 = 82.0;
@@ -28,6 +32,13 @@ enum UserEvent {
     PageTitleChanged { tab_id: u64, title: String },
     PageLoadChanged { tab_id: u64, finished: bool, url: String },
     OpenInNewTab(String),
+    PermissionPrompt {
+        tab_id: u64,
+        request_id: u64,
+        origin: String,
+        permission: String,
+    },
+    SetFullscreen(bool),
 }
 
 #[derive(Debug, Deserialize)]
@@ -70,6 +81,16 @@ enum IpcMessage {
     ToggleMaximizeWindow,
     CloseWindow,
     SetAsDefaultBrowser,
+    PermissionResponse {
+        request_id: u64,
+        allow: bool,
+        remember: bool,
+    },
+    DeletePermission {
+        origin: String,
+        permission: String,
+    },
+    ClearPermissions,
     ClearHistory,
     AddBookmark { title: String, url: String },
     DeleteBookmark { id: u64 },
@@ -105,6 +126,7 @@ struct Tab {
 struct Browser {
     window: Window,
     proxy: EventLoopProxy<UserEvent>,
+    web_context: WebContext,
     chrome: WebView,
     tabs: Vec<Tab>,
     tab_index_by_id: HashMap<u64, usize>,
@@ -115,20 +137,26 @@ struct Browser {
     zoom: f64,
     fullscreen: bool,
     should_exit: bool,
+    permissions: PermissionManager,
     data: PersistedData,
 }
 
 impl Browser {
     fn new(window: Window, proxy: EventLoopProxy<UserEvent>) -> wry::Result<Self> {
         let data = PersistedData::load();
+        let permissions = PermissionManager::new(&data.permissions);
         let next_bookmark_id = data.bookmarks.iter().map(|b| b.id).max().unwrap_or(0) + 1;
         let zoom = data.settings.default_zoom.clamp(0.5, 2.5);
+
+        let wv_dir = webview_data_dir();
+        let _ = std::fs::create_dir_all(&wv_dir);
+        let mut web_context = WebContext::new(Some(wv_dir));
 
         let chrome_height = Self::chrome_height(data.settings.show_bookmarks_bar);
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
 
         let chrome_proxy = proxy.clone();
-        let chrome = WebViewBuilder::new()
+        let chrome = WebViewBuilder::with_web_context(&mut web_context)
             .with_html(ui::CHROME_HTML)
             .with_bounds(Rect {
                 position: LogicalPosition::new(0.0, 0.0).into(),
@@ -144,6 +172,7 @@ impl Browser {
         let mut browser = Self {
             window,
             proxy,
+            web_context,
             chrome,
             tabs: Vec::new(),
             tab_index_by_id: HashMap::new(),
@@ -154,6 +183,7 @@ impl Browser {
             zoom,
             fullscreen: false,
             should_exit: false,
+            permissions,
             data,
         };
 
@@ -216,7 +246,7 @@ impl Browser {
         self.rebuild_tab_index();
     }
 
-    fn build_tab_webview(&self, tab_id: u64, url: &str) -> wry::Result<WebView> {
+    fn build_tab_webview(&mut self, tab_id: u64, url: &str) -> wry::Result<WebView> {
         let scale = self.window.scale_factor();
         let size = self.window.inner_size().to_logical::<f64>(scale);
         let ch = if self.fullscreen {
@@ -234,7 +264,13 @@ impl Browser {
         let load_proxy = self.proxy.clone();
         let new_win_proxy = self.proxy.clone();
 
-        let builder = WebViewBuilder::new()
+        let internal_html = if is_internal_url(url) {
+            Some(self.render_internal_page(url))
+        } else {
+            None
+        };
+
+        let builder = WebViewBuilder::with_web_context(&mut self.web_context)
             .with_bounds(bounds)
             .with_initialization_script(BROWSER_FEATURES_INIT_SCRIPT)
             .with_ipc_handler(move |req| {
@@ -258,13 +294,13 @@ impl Browser {
                 false
             });
 
-        let webview = if is_internal_url(url) {
-            let html = self.render_internal_page(url);
+        let webview = if let Some(html) = internal_html {
             builder.with_html(html).build_as_child(&self.window)?
         } else {
             builder.with_url(url).build_as_child(&self.window)?
         };
 
+        self.permissions.attach(&webview, tab_id, self.proxy.clone());
         let _ = webview.zoom(self.zoom);
         Ok(webview)
     }
@@ -282,7 +318,7 @@ impl Browser {
         match url {
             HISTORY_URL => ui::pages::render_history(&self.data.settings, &self.data.history),
             BOOKMARKS_URL => ui::pages::render_bookmarks(&self.data.settings, &self.data.bookmarks),
-            SETTINGS_URL => ui::pages::render_settings(&self.data.settings),
+            SETTINGS_URL => ui::pages::render_settings(&self.data.settings, &self.data.permissions),
             SHORTCUTS_URL => ui::pages::render_shortcuts(&self.data.settings),
             _ => ui::pages::render_newtab(
                 &self.data.settings,
@@ -491,6 +527,20 @@ impl Browser {
         }
     }
 
+    fn set_fullscreen(&mut self, enable: bool) {
+        if self.fullscreen == enable {
+            return;
+        }
+        self.fullscreen = enable;
+        if self.fullscreen {
+            self.window
+                .set_fullscreen(Some(Fullscreen::Borderless(None)));
+        } else {
+            self.window.set_fullscreen(None);
+        }
+        self.layout_webviews();
+    }
+
     fn sync_chrome(&self) {
         let tabs: Vec<TabInfo> = self
             .tabs
@@ -637,13 +687,7 @@ impl Browser {
                 }
             }
             IpcMessage::ToggleFullscreen => {
-                self.fullscreen = !self.fullscreen;
-                if self.fullscreen {
-                    self.window.set_fullscreen(Some(Fullscreen::Borderless(None)));
-                } else {
-                    self.window.set_fullscreen(None);
-                }
-                self.layout_webviews();
+                self.set_fullscreen(!self.fullscreen);
             }
             IpcMessage::Back => {
                 if let Some(&idx) = self.tab_index_by_id.get(&self.active_tab_id) {
@@ -702,6 +746,41 @@ impl Browser {
             }
             IpcMessage::SetAsDefaultBrowser => {
                 register_as_default_browser();
+            }
+            IpcMessage::PermissionResponse {
+                request_id,
+                allow,
+                remember,
+            } => {
+                if let Some((origin, permission)) = self.permissions.resolve(request_id, allow) {
+                    if remember {
+                        self.data
+                            .permissions
+                            .retain(|p| !(p.origin == origin && p.permission == permission));
+                        self.data.permissions.push(SitePermission {
+                            origin,
+                            permission,
+                            allow,
+                        });
+                        self.data.save();
+                        self.permissions.sync_saved(&self.data.permissions);
+                        self.refresh_open_internal_pages();
+                    }
+                }
+            }
+            IpcMessage::DeletePermission { origin, permission } => {
+                self.data
+                    .permissions
+                    .retain(|p| !(p.origin == origin && p.permission == permission));
+                self.data.save();
+                self.permissions.sync_saved(&self.data.permissions);
+                self.refresh_open_internal_pages();
+            }
+            IpcMessage::ClearPermissions => {
+                self.data.permissions.clear();
+                self.data.save();
+                self.permissions.sync_saved(&self.data.permissions);
+                self.refresh_open_internal_pages();
             }
             IpcMessage::ClearHistory => {
                 self.data.history.clear();
@@ -928,6 +1007,27 @@ fn main() -> wry::Result<()> {
                 }
                 UserEvent::OpenInNewTab(url) => {
                     let _ = browser.create_tab(url, true, false);
+                }
+                UserEvent::SetFullscreen(enable) => {
+                    browser.set_fullscreen(enable);
+                }
+                UserEvent::PermissionPrompt {
+                    tab_id,
+                    request_id,
+                    origin,
+                    permission,
+                } => {
+                    if let Some(&idx) = browser.tab_index_by_id.get(&tab_id) {
+                        if let (Ok(origin_json), Ok(perm_json)) = (
+                            serde_json::to_string(&origin),
+                            serde_json::to_string(&permission),
+                        ) {
+                            let js = format!(
+                                "window.__aetherShowPermission && window.__aetherShowPermission({request_id}, {origin_json}, {perm_json});"
+                            );
+                            let _ = browser.tabs[idx].webview.evaluate_script(&js);
+                        }
+                    }
                 }
             },
             _ => {}

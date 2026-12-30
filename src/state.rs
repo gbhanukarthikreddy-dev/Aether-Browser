@@ -94,6 +94,13 @@ pub struct HistoryEntry {
     pub visited_at: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SitePermission {
+    pub origin: String,
+    pub permission: String,
+    pub allow: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct TabInfo {
     pub id: u64,
@@ -111,6 +118,8 @@ pub struct PersistedData {
     pub settings: Settings,
     pub bookmarks: Vec<Bookmark>,
     pub history: Vec<HistoryEntry>,
+    #[serde(default)]
+    pub permissions: Vec<SitePermission>,
 }
 
 impl Default for PersistedData {
@@ -145,13 +154,49 @@ impl Default for PersistedData {
                 },
             ],
             history: Vec::new(),
+            permissions: Vec::new(),
         }
     }
 }
 
+pub fn extract_origin(url: &str) -> String {
+    if let Some(scheme_end) = url.find("://") {
+        let after_scheme = &url[scheme_end + 3..];
+        let host_end = after_scheme.find('/').unwrap_or(after_scheme.len());
+        return url[..scheme_end + 3 + host_end].to_string();
+    }
+    url.to_string()
+}
+
+pub fn app_config_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            return PathBuf::from(appdata).join("Aether Browser");
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home).join(".config").join("aether-browser");
+        }
+    }
+    PathBuf::from(".")
+}
+
+pub fn webview_data_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            return PathBuf::from(local).join("Aether Browser").join("WebView2");
+        }
+    }
+    app_config_dir().join("WebView2")
+}
+
 impl PersistedData {
     fn storage_path() -> PathBuf {
-        PathBuf::from("aether_data.json")
+        app_config_dir().join("aether_data.json")
     }
 
     pub fn load() -> Self {
@@ -161,13 +206,32 @@ impl PersistedData {
                 return data;
             }
         }
+        // One-time migration from legacy ./aether_data.json in working directory
+        let legacy = PathBuf::from("aether_data.json");
+        if legacy != path {
+            if let Ok(raw) = fs::read_to_string(&legacy) {
+                if let Ok(data) = serde_json::from_str::<PersistedData>(&raw) {
+                    data.save();
+                    return data;
+                }
+            }
+        }
         Self::default()
     }
 
     pub fn save(&self) {
         let path = Self::storage_path();
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
         if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(path, json);
+            let tmp_path = path.with_extension("json.tmp");
+            if fs::write(&tmp_path, &json).is_ok() {
+                if fs::rename(&tmp_path, &path).is_err() {
+                    let _ = fs::write(&path, &json);
+                    let _ = fs::remove_file(&tmp_path);
+                }
+            }
         }
     }
 }
