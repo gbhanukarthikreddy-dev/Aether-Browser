@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Aether Chrome</title>
+<style>
+  :root {
+    --font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --bg: #000000;
+    --surface: #121212;
+    --surface-hover: #1c1c1c;
+    --surface-active: #242424;
+    --tab-active: #1a1a1a;
+    --input-bg: #111111;
+    --input-focus: #171717;
+    --text: #f3f3f3;
+    --text-muted: #8e8e8e;
+    --text-subtle: #666666;
+    --accent: #f3f3f3;
+    --star: #f3f3f3;
+    --secure: #d4d4d4;
+    --danger: #e5484d;
+  }
+
+  [data-theme="light"] {
+    --bg: #ffffff;
+    --surface: #f3f3f3;
+    --surface-hover: #e8e8e8;
+    --surface-active: #dcdcdc;
+    --tab-active: #ededed;
+    --input-bg: #f3f3f3;
+    --input-focus: #eaeaea;
+    --text: #0a0a0a;
+    --text-muted: #606060;
+    --text-subtle: #8a8a8a;
+    --accent: #0a0a0a;
+    --star: #0a0a0a;
+    --secure: #262626;
+    --danger: #dc2626;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    transition: background 0.24s var(--ease), color 0.24s var(--ease);
+  }
+
+  .chrome {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  /* ── Tab Strip (38px) ────────────────────── */
+  .tab-strip {
+    height: 38px;
+    min-height: 38px;
+    max-height: 38px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    background: var(--bg);
+    overflow: hidden;
+  }
+
+  .brand-pill {
+    height: 26px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text);
+    background: var(--surface);
+    border: none;
+    flex-shrink: 0;
+  }
+
+  .tabs-scroll {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .tabs-scroll::-webkit-scrollbar { display: none; }
+
+  .tab {
+    height: 26px;
+    min-width: 96px;
+    max-width: 220px;
+    flex: 1 1 150px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 6px 0 9px;
+    border-radius: 9999px;
+    font-size: 12px;
+    font-weight: 450;
+    color: var(--text-muted);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    overflow: hidden;
+    will-change: transform, opacity, background;
+    transition:
+      background 0.22s var(--ease),
+      color 0.22s var(--ease),
+      flex-basis 0.28s var(--ease),
+      min-width 0.28s var(--ease),
+      max-width 0.28s var(--ease),
+      transform 0.18s var(--ease),
+      opacity 0.2s var(--ease);
+  }
+
+  .tab.tab-enter {
+    opacity: 0;
+    transform: translateY(4px) scale(0.94);
+  }
+
+  .tab.tab-exit {
+    opacity: 0;
+    transform: scale(0.9);
+    min-width: 0;
+    max-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    pointer-events: none;
+  }
+
+  .tab:hover {
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .tab:active {
+    transform: scale(0.97);
+  }
+
+  .tab.active {
+    background: var(--tab-active);
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  .tab.pinned {
+    flex: 0 0 auto;
+    min-width: 34px;
+    max-width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .tab.pinned .tab-title,
+  .tab.pinned .tab-close {
+    display: none;
+  }
+
+  .tab-badge.incognito {
+    background: #262626;
+    color: #e5e5e5;
+  }
+
+  .tab-mute {
+    font-size: 10px;
+    color: var(--text-subtle);
+    flex-shrink: 0;
+  }
+
+  .tab-badge {
+    width: 16px;
+    height: 16px;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--text);
+    background: var(--surface-active);
+    flex-shrink: 0;
+  }
+
+  .tab-spinner {
+    width: 12px;
+    height: 12px;
+    border: 1.5px solid var(--surface-active);
+    border-top-color: var(--text);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    flex-shrink: 0;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  .tab-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tab-close {
+    width: 16px;
+    height: 16px;
+    border: none;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--text-subtle);
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.12s, color 0.12s;
+  }
+
+  .tab:hover .tab-close,
+  .tab.active .tab-close { color: var(--text-muted); }
+
+  .tab-close:hover {
+    background: var(--surface-active);
+    color: var(--danger);
+  }
+
+  .new-tab-btn {
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 9999px;
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: 16px;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.14s, color 0.14s;
+  }
+  .new-tab-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .win-controls {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: 6px;
+    flex-shrink: 0;
+  }
+
+  .win-btn {
+    width: 28px;
+    height: 26px;
+    border: none;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--text-muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.12s, color 0.12s;
+  }
+
+  .win-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .win-btn.close:hover {
+    background: #e5484d;
+    color: #ffffff;
+  }
+
+  .win-btn svg {
+    width: 11px;
+    height: 11px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* ── Main Toolbar (44px) ─────────────────── */
+  .toolbar {
+    position: relative;
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    background: var(--bg);
+    overflow: hidden;
+  }
+
+  .nav-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .icon-btn {
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--text-muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.2s var(--ease), color 0.2s var(--ease), transform 0.16s var(--ease-spring);
+  }
+
+  .icon-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .icon-btn:active {
+    background: var(--surface-active);
+    transform: scale(0.9);
+  }
+
+  .new-tab-btn:active,
+  .win-btn:active,
+  .star-btn:active,
+  .bm-item:active {
+    transform: scale(0.92);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  .icon-btn svg {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .omnibox {
+    flex: 1 1 auto;
+    min-width: 120px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 6px 0 13px;
+    border-radius: 9999px;
+    background: var(--input-bg);
+    border: none;
+    overflow: hidden;
+    transition: background 0.22s var(--ease), transform 0.22s var(--ease);
+  }
+
+  .omnibox:focus-within {
+    background: var(--input-focus);
+  }
+
+  .site-icon {
+    width: 14px;
+    height: 14px;
+    display: grid;
+    place-items: center;
+    color: var(--secure);
+    flex-shrink: 0;
+  }
+  .site-icon.internal { color: var(--text-muted); }
+  .site-icon.insecure { color: var(--text-subtle); }
+
+  .site-icon svg {
+    width: 13px;
+    height: 13px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  #address-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 12.5px;
+    user-select: text;
+  }
+
+  #address-input::placeholder {
+    color: var(--text-subtle);
+  }
+
+  .zoom-pill {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding: 3px 8px;
+    border-radius: 9999px;
+    border: none;
+    background: var(--surface-hover);
+    cursor: pointer;
+    flex-shrink: 0;
+    display: none;
+  }
+  .zoom-pill.visible { display: inline-flex; align-items: center; }
+  .zoom-pill:hover { color: var(--text); background: var(--surface-active); }
+
+  .star-btn {
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--text-subtle);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.14s, color 0.14s;
+  }
+
+  .star-btn:hover {
+    background: var(--surface-active);
+    color: var(--text);
+  }
+  .star-btn.bookmarked { color: var(--star); }
+  .star-btn svg {
+    width: 13px;
+    height: 13px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.85;
+  }
+  .star-btn.bookmarked svg { fill: currentColor; }
+
+  .progress-bar {
+    position: absolute;
+    left: 12px;
+    bottom: 0;
+    height: 2px;
+    border-radius: 9999px;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.55s var(--ease), opacity 0.3s var(--ease);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .progress-bar.active {
+    opacity: 1;
+    width: calc(74% - 24px);
+  }
+
+  /* ── Bookmarks Bar (30px) ────────────────── */
+  .bookmarks-bar {
+    height: 30px;
+    min-height: 30px;
+    max-height: 30px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    background: var(--bg);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .bookmarks-bar::-webkit-scrollbar { display: none; }
+  .bookmarks-bar.hidden { display: none; }
+
+  .bm-item {
+    height: 22px;
+    max-width: 156px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: var(--font);
+    font-size: 11.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    flex-shrink: 0;
+    overflow: hidden;
+    transition: background 0.14s, color 0.14s;
+  }
+  .bm-item span.bm-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bm-item:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .bm-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--text-subtle);
+    flex-shrink: 0;
+  }
+  .bm-item:hover .bm-dot {
+    background: var(--text);
+  }
+</style>
+</head>
+<body>
+  <div class="chrome">
+    <!-- Tab Strip -->
+    <div class="tab-strip" id="tab-strip">
+      <div class="brand-pill" title="Aether Browser">Aether</div>
+      <div class="tabs-scroll" id="tabs"></div>
+      <button class="new-tab-btn" id="btn-new-tab" title="New Tab (Ctrl+T)">+</button>
+      <div class="win-controls">
+        <button class="win-btn" id="btn-win-min" title="Minimize">
+          <svg viewBox="0 0 12 12"><line x1="2" y1="6" x2="10" y2="6"/></svg>
+        </button>
+        <button class="win-btn" id="btn-win-max" title="Maximize / Restore">
+          <svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.5"/></svg>
+        </button>
+        <button class="win-btn close" id="btn-win-close" title="Close">
+          <svg viewBox="0 0 12 12"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation & Omnibox -->
+    <div class="toolbar">
+      <div class="nav-group">
+        <button class="icon-btn" id="btn-back" title="Back (Alt+Left)">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-forward" title="Forward (Alt+Right)">
+          <svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-reload" title="Reload (Ctrl+R)">
+          <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-home" title="Home">
+          <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
+        </button>
+      </div>
+
+      <div class="omnibox">
+        <span class="site-icon internal" id="site-icon" title="Connection info">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+        </span>
+        <input
+          id="address-input"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          placeholder="Search, URL, ? all, or !yt !gh !g"
+        />
+        <button class="zoom-pill" id="zoom-pill" title="Reset zoom (Ctrl+0)">100%</button>
+        <button class="star-btn" id="btn-star" title="Bookmark this page (Ctrl+D)">
+          <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        </button>
+      </div>
+
+      <div class="nav-group">
+        <button class="icon-btn" id="btn-find" title="Find in page (Ctrl+F)">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-incognito" title="New private tab (Ctrl+Shift+N)">
+          <svg viewBox="0 0 24 24"><path d="M12 2L4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3z"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-bookmarks" title="Bookmarks (Ctrl+Shift+B)">
+          <svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-history" title="History (Ctrl+H)">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-theme" title="Toggle Dark / Light Theme">
+          <svg id="theme-svg" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-settings" title="Settings">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.39 1.26 1 1.51.17.07.35.11.54.11H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+
+      <div class="progress-bar" id="progress-bar"></div>
+    </div>
+
+    <!-- Bookmarks Bar -->
+    <div class="bookmarks-bar" id="bookmarks-bar"></div>
+  </div>
+
+  <script>
+    function send(payload) {
+      window.ipc.postMessage(JSON.stringify(payload));
+    }
+
+    const tabsEl = document.getElementById("tabs");
+    const addressInput = document.getElementById("address-input");
+    const siteIcon = document.getElementById("site-icon");
+    const starBtn = document.getElementById("btn-star");
+    const progressBar = document.getElementById("progress-bar");
+    const bookmarksBar = document.getElementById("bookmarks-bar");
+    const zoomPill = document.getElementById("zoom-pill");
+    const themeSvg = document.getElementById("theme-svg");
+
+    let currentState = null;
+
+    function badgeLetter(tab) {
+      if (tab.url.startsWith("aether://")) return "A";
+      try {
+        const host = new URL(tab.url).hostname.replace(/^www\./, "");
+        return (host[0] || "W").toUpperCase();
+      } catch {
+        return (tab.title[0] || "A").toUpperCase();
+      }
+    }
+
+    function updateSiteIcon(url) {
+      if (url.startsWith("https://")) {
+        siteIcon.className = "site-icon";
+        siteIcon.innerHTML = `<svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+        siteIcon.title = "Secure HTTPS connection";
+      } else if (url.startsWith("aether://")) {
+        siteIcon.className = "site-icon internal";
+        siteIcon.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>`;
+        siteIcon.title = "Aether internal page";
+      } else {
+        siteIcon.className = "site-icon insecure";
+        siteIcon.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>`;
+        siteIcon.title = "Not secure (HTTP)";
+      }
+    }
+
+    function updateThemeIcon(theme) {
+      if (theme === "dark") {
+        themeSvg.innerHTML = `<path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/>`;
+      } else {
+        themeSvg.innerHTML = `<circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>`;
+      }
+    }
+
+    window.renderState = function(state) {
+      currentState = state;
+      document.documentElement.setAttribute("data-theme", state.theme);
+      updateThemeIcon(state.theme);
+
+      const existingMap = new Map();
+      tabsEl.querySelectorAll(".tab").forEach((el) => {
+        existingMap.set(Number(el.dataset.tabId), el);
+      });
+
+      const aliveIds = new Set();
+      let prevEl = null;
+
+      for (const tab of state.tabs) {
+        aliveIds.add(tab.id);
+        let el = existingMap.get(tab.id);
+        const isNew = !el;
+
+        if (isNew) {
+          el = document.createElement("div");
+          el.dataset.tabId = String(tab.id);
+          el.className = "tab tab-enter";
+
+          const icon = document.createElement("span");
+          icon.dataset.role = "icon";
+
+          const title = document.createElement("span");
+          title.className = "tab-title";
+          title.dataset.role = "title";
+
+          const mute = document.createElement("span");
+          mute.className = "tab-mute";
+          mute.dataset.role = "mute";
+          mute.textContent = "M";
+          mute.title = "Tab is muted";
+
+          const close = document.createElement("button");
+          close.className = "tab-close";
+          close.title = "Close Tab (Ctrl+W)";
+          close.textContent = "×";
+          close.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const id = Number(el.dataset.tabId);
+            el.classList.add("tab-exit");
+            setTimeout(() => send({ type: "close_tab", id }), 130);
+          });
+
+          el.appendChild(icon);
+          el.appendChild(title);
+          el.appendChild(mute);
+          el.appendChild(close);
+
+          el.addEventListener("click", () => send({ type: "switch_tab", id: Number(el.dataset.tabId) }));
+          el.addEventListener("contextmenu", (e) => {
+            e.preventDefault();
+            send({ type: "show_tab_menu", id: Number(el.dataset.tabId), x: Math.round(e.clientX) });
+          });
+          el.addEventListener("auxclick", (e) => {
+            if (e.button === 1 && !el.classList.contains("pinned")) {
+              e.preventDefault();
+              const id = Number(el.dataset.tabId);
+              el.classList.add("tab-exit");
+              setTimeout(() => send({ type: "close_tab", id }), 130);
+            }
+          });
+        }
+
+        // Update classes smoothly in place (preserves CSS transitions!)
+        const isActive = tab.id === state.active_tab_id;
+        el.classList.toggle("active", isActive);
+        el.classList.toggle("pinned", Boolean(tab.pinned));
+        el.title = (tab.incognito ? "[Private] " : "") + (tab.title || tab.url);
+
+        const icon = el.querySelector('[data-role="icon"]');
+        if (tab.loading) {
+          icon.className = "tab-spinner";
+          icon.textContent = "";
+        } else {
+          icon.className = "tab-badge" + (tab.incognito ? " incognito" : "");
+          icon.textContent = tab.incognito ? "P" : badgeLetter(tab);
+        }
+
+        const title = el.querySelector('[data-role="title"]');
+        title.textContent = tab.title || "New Tab";
+
+        const mute = el.querySelector('[data-role="mute"]');
+        mute.style.display = tab.muted && !tab.pinned ? "" : "none";
+
+        // Maintain exact order without destroying nodes
+        const expectedNext = prevEl ? prevEl.nextSibling : tabsEl.firstChild;
+        if (el !== expectedNext) {
+          tabsEl.insertBefore(el, expectedNext);
+        }
+        prevEl = el;
+
+        if (isNew) {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => el.classList.remove("tab-enter"));
+          });
+        }
+      }
+
+      // Remove stale tabs
+      existingMap.forEach((el, id) => {
+        if (!aliveIds.has(id)) el.remove();
+      });
+
+      const active = state.tabs.find((t) => t.id === state.active_tab_id);
+      if (active) {
+        if (document.activeElement !== addressInput) {
+          addressInput.value = active.url === "aether://newtab" ? "" : active.url;
+        }
+        updateSiteIcon(active.url);
+        starBtn.classList.toggle("bookmarked", Boolean(active.is_bookmarked));
+        progressBar.classList.toggle("active", Boolean(active.loading));
+      }
+
+      const zoomPct = Math.round((state.zoom || 1) * 100);
+      zoomPill.textContent = zoomPct + "%";
+      zoomPill.classList.toggle("visible", zoomPct !== 100);
+
+      bookmarksBar.classList.toggle("hidden", !state.show_bookmarks_bar);
+      bookmarksBar.innerHTML = "";
+      for (const bm of state.bookmarks) {
+        const b = document.createElement("button");
+        b.className = "bm-item";
+        b.title = bm.url;
+        const dot = document.createElement("span");
+        dot.className = "bm-dot";
+        const label = document.createElement("span");
+        label.className = "bm-label";
+        label.textContent = bm.title;
+        b.appendChild(dot);
+        b.appendChild(label);
+        b.addEventListener("click", () => send({ type: "navigate", url: bm.url }));
+        bookmarksBar.appendChild(b);
+      }
+    };
+
+    window.focusAddressBar = function() {
+      addressInput.focus();
+      addressInput.select();
+    };
+
+    document.getElementById("btn-new-tab").onclick = () => send({ type: "new_tab" });
+    document.getElementById("btn-back").onclick = () => send({ type: "back" });
+    document.getElementById("btn-forward").onclick = () => send({ type: "forward" });
+    document.getElementById("btn-reload").onclick = () => send({ type: "reload" });
+    document.getElementById("btn-home").onclick = () => send({ type: "home" });
+    document.getElementById("btn-star").onclick = () => send({ type: "toggle_bookmark" });
+    document.getElementById("btn-find").onclick = () => send({ type: "find_in_page" });
+    document.getElementById("btn-incognito").onclick = () => send({ type: "new_incognito_tab" });
+    document.getElementById("btn-bookmarks").onclick = () => send({ type: "open_internal", page: "aether://bookmarks" });
+    document.getElementById("btn-history").onclick = () => send({ type: "open_internal", page: "aether://history" });
+    document.getElementById("btn-settings").onclick = () => send({ type: "open_internal", page: "aether://settings" });
+    document.getElementById("btn-theme").onclick = () => send({ type: "toggle_theme" });
+    document.getElementById("btn-win-min").onclick = () => send({ type: "minimize_window" });
+    document.getElementById("btn-win-max").onclick = () => send({ type: "toggle_maximize_window" });
+    document.getElementById("btn-win-close").onclick = () => send({ type: "close_window" });
+    zoomPill.onclick = () => send({ type: "zoom", action: "reset" });
+
+    // Drag & double-click empty space in tab strip to move / maximize window
+    const tabStripEl = document.getElementById("tab-strip");
+    function isDragTarget(target) {
+      return target === tabStripEl || target === tabsEl;
+    }
+    tabStripEl.addEventListener("mousedown", (e) => {
+      if (e.button === 0 && isDragTarget(e.target)) {
+        send({ type: "drag_window" });
+      }
+    });
+    tabStripEl.addEventListener("dblclick", (e) => {
+      if (isDragTarget(e.target)) {
+        send({ type: "toggle_maximize_window" });
+      }
+    });
+
+    addressInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const val = addressInput.value.trim();
+        addressInput.blur();
+        send({ type: "navigate", url: val });
+      } else if (e.key === "Escape") {
+        addressInput.blur();
+        if (currentState) window.renderState(currentState);
+      }
+    });
+
+    addressInput.addEventListener("focus", () => {
+      setTimeout(() => addressInput.select(), 0);
+    });
+
+    window.addEventListener("keydown", (e) => {
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (ctrl && e.key.toLowerCase() === "t" && !e.shiftKey) {
+        e.preventDefault(); send({ type: "new_tab" });
+      } else if (ctrl && e.shiftKey && e.key.toLowerCase() === "n") {
+        e.preventDefault(); send({ type: "new_incognito_tab" });
+      } else if (ctrl && e.key.toLowerCase() === "w") {
+        e.preventDefault(); send({ type: "close_active_tab" });
+      } else if (ctrl && (e.key.toLowerCase() === "l" || (e.key.toLowerCase() === "k" && !e.shiftKey))) {
+        e.preventDefault(); window.focusAddressBar();
+      } else if (ctrl && e.shiftKey && e.key.toLowerCase() === "k") {
+        e.preventDefault(); send({ type: "open_internal", page: "aether://search?q=" });
+      } else if (ctrl && e.key === "/") {
+        e.preventDefault(); send({ type: "open_internal", page: "aether://shortcuts" });
+      } else if (ctrl && e.key.toLowerCase() === "f") {
+        e.preventDefault(); send({ type: "find_in_page" });
+      } else if (ctrl && e.key.toLowerCase() === "u") {
+        e.preventDefault(); send({ type: "view_source" });
+      } else if (ctrl && e.key.toLowerCase() === "r") {
+        e.preventDefault(); send({ type: "reload" });
+      } else if (ctrl && e.key.toLowerCase() === "d") {
+        e.preventDefault(); send({ type: "toggle_bookmark" });
+      } else if (ctrl && e.key.toLowerCase() === "h") {
+        e.preventDefault(); send({ type: "open_internal", page: "aether://history" });
+      } else if (ctrl && e.shiftKey && e.key.toLowerCase() === "t") {
+        e.preventDefault(); send({ type: "reopen_closed_tab" });
+      } else if (ctrl && e.shiftKey && e.key.toLowerCase() === "b") {
+        e.preventDefault(); send({ type: "toggle_bookmarks_bar" });
+      } else if (ctrl && e.key === "Tab") {
+        e.preventDefault(); send({ type: "next_tab" });
+      } else if (ctrl && e.key >= "1" && e.key <= "9") {
+        e.preventDefault(); send({ type: "switch_tab_index", index: Number(e.key) - 1 });
+      } else if (ctrl && (e.key === "=" || e.key === "+")) {
+        e.preventDefault(); send({ type: "zoom", action: "in" });
+      } else if (ctrl && e.key === "-") {
+        e.preventDefault(); send({ type: "zoom", action: "out" });
+      } else if (ctrl && e.key === "0") {
+        e.preventDefault(); send({ type: "zoom", action: "reset" });
+      } else if (e.altKey && e.key === "ArrowLeft") {
+        e.preventDefault(); send({ type: "back" });
+      } else if (e.altKey && e.key === "ArrowRight") {
+        e.preventDefault(); send({ type: "forward" });
+      } else if (e.key === "F11") {
+        e.preventDefault(); send({ type: "toggle_fullscreen" });
+      } else if (e.key === "F12" || (ctrl && e.shiftKey && e.key.toLowerCase() === "i")) {
+        e.preventDefault(); send({ type: "open_dev_tools" });
+      }
+    });
+
+    send({ type: "chrome_ready" });
+  </script>
+</body>
+</html>
